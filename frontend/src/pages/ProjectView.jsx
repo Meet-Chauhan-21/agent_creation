@@ -21,6 +21,7 @@ export default function ProjectView() {
   const [duplicatingWorkflowId, setDuplicatingWorkflowId] = useState(null);
   const [deleteModal, setDeleteModal] = useState({ isOpen: false, workflowId: null });
   const [successModal, setSuccessModal] = useState({ isOpen: false, message: '' });
+  const [errorModal, setErrorModal] = useState({ isOpen: false, message: '' });
 
   useEffect(() => {
     if (projectId) {
@@ -46,6 +47,8 @@ export default function ProjectView() {
       setWorkflowTags([]);
       setTagInput('');
       navigate(`/workflows/${result.workflow._id}`);
+    } else {
+      setErrorModal({ isOpen: true, message: result.error || 'Failed to create workflow' });
     }
   };
 
@@ -97,14 +100,13 @@ export default function ProjectView() {
     try {
       const result = await duplicateWorkflow(workflowId);
       if (result.success) {
-        console.log('Workflow duplicated successfully');
-        // Fetch workflows again to ensure UI is in sync with backend
+        setSuccessModal({ isOpen: true, message: 'Workflow duplicated successfully' });
         await fetchWorkflows(projectId);
       } else {
-        console.error('Failed to duplicate workflow:', result.error);
+        setErrorModal({ isOpen: true, message: result.error || 'Failed to duplicate workflow' });
       }
     } catch (error) {
-      console.error('Error duplicating workflow:', error);
+      setErrorModal({ isOpen: true, message: 'An unexpected error occurred' });
     } finally {
       setDuplicatingWorkflowId(null);
     }
@@ -117,7 +119,12 @@ export default function ProjectView() {
 
   const confirmDeleteWorkflow = async () => {
     if (deleteModal.workflowId) {
-      await deleteWorkflow(deleteModal.workflowId);
+      const result = await deleteWorkflow(deleteModal.workflowId);
+      if (result.success) {
+        setSuccessModal({ isOpen: true, message: 'Workflow deleted successfully' });
+      } else {
+        setErrorModal({ isOpen: true, message: result.error || 'Failed to delete workflow' });
+      }
       setDeleteModal({ isOpen: false, workflowId: null });
     }
   };
@@ -247,9 +254,8 @@ export default function ProjectView() {
                         handleDuplicateWorkflow(e, workflow._id);
                       }}
                       disabled={duplicatingWorkflowId === workflow._id}
-                      className={`btn btn-secondary p-2.5 hover:bg-gray-100 dark:hover:bg-gray-800 ${
-                        duplicatingWorkflowId === workflow._id ? 'opacity-50 cursor-not-allowed' : ''
-                      }`}
+                      className={`btn btn-secondary p-2.5 hover:bg-gray-100 dark:hover:bg-gray-800 ${duplicatingWorkflowId === workflow._id ? 'opacity-50 cursor-not-allowed' : ''
+                        }`}
                       title="Duplicate Workflow"
                     >
                       {duplicatingWorkflowId === workflow._id ? (
@@ -490,6 +496,17 @@ export default function ProjectView() {
         confirmText="Got it!"
         cancelText=""
         type="success"
+      />
+      {/* Error Modal */}
+      <ConfirmModal
+        isOpen={errorModal.isOpen}
+        setIsOpen={(isOpen) => setErrorModal({ isOpen, message: '' })}
+        onConfirm={() => setErrorModal({ isOpen: false, message: '' })}
+        title="Error"
+        message={errorModal.message}
+        confirmText="Close"
+        cancelText=""
+        type="danger"
       />
     </div>
   );

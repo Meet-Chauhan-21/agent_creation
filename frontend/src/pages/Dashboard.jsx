@@ -1,14 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useProjectStore } from '../store/projectStore';
+import { useWorkflowStore } from '../store/workflowStore';
 import Navbar from '../components/Navbar';
 import ConfirmModal from '../components/ConfirmModal';
-import { Plus, Folder, Calendar, Trash2, Edit, Copy, X } from 'lucide-react';
+import CreateAIModal from '../components/CreateAIModal';
+import { Plus, Folder, Calendar, Trash2, Edit, Copy, X, Sparkles } from 'lucide-react';
 
 export default function Dashboard() {
   const { projects, fetchProjects, createProject, updateProject, duplicateProject, deleteProject, loading } = useProjectStore();
+  const { createWorkflow } = useWorkflowStore();
   const navigate = useNavigate();
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showAIModal, setShowAIModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingProject, setEditingProject] = useState(null);
   const [projectName, setProjectName] = useState('');
@@ -37,6 +41,121 @@ export default function Dashboard() {
       setProjectDescription('');
       setProjectTags([]);
       setTagInput('');
+    }
+
+  };
+
+  const handleAICreate = async (projectData) => {
+    // 1. Create Project
+    const result = await createProject(projectData);
+
+    if (result.success && result.project) {
+      // 2. Generate AI Workflow Data
+      const aiConfig = projectData.settings.aiConfig || {};
+      const nodes = [];
+      const edges = [];
+      let yOffset = 50;
+
+      // --- Trigger Node (Channel) ---
+      const triggerChannel = aiConfig.channels?.[0] || 'Manual';
+      nodes.push({
+        id: 'trigger',
+        type: 'custom',
+        position: { x: 250, y: yOffset },
+        data: {
+          label: `${triggerChannel} Trigger`,
+          nodeType: 'trigger',
+          icon: 'MessageSquare',
+          category: 'Trigger'
+        }
+      });
+      yOffset += 150;
+
+      // --- Memory Node (Optional) ---
+      if (aiConfig.memory && aiConfig.memory !== 'No') {
+        nodes.push({
+          id: 'memory',
+          type: 'custom',
+          position: { x: 250, y: yOffset },
+          data: {
+            label: `${aiConfig.memory} Memory`,
+            nodeType: 'memory',
+            icon: 'Database',
+            category: 'Logic'
+          }
+        });
+        edges.push({ id: 'e-trigger-memory', source: 'trigger', target: 'memory' });
+        yOffset += 150;
+      }
+
+      // --- AI Action Nodes ---
+      if (aiConfig.aiActions && aiConfig.aiActions.length > 0) {
+        let previousNodeId = aiConfig.memory && aiConfig.memory !== 'No' ? 'memory' : 'trigger';
+
+        aiConfig.aiActions.forEach((action, index) => {
+          const nodeId = `action-${index}`;
+          nodes.push({
+            id: nodeId,
+            type: 'custom',
+            position: { x: 250, y: yOffset },
+            data: {
+              label: action,
+              nodeType: 'action',
+              icon: 'Bot', // General bot icon for AI actions
+              category: 'Action'
+            }
+          });
+          edges.push({ id: `e-${previousNodeId}-${nodeId}`, source: previousNodeId, target: nodeId });
+          previousNodeId = nodeId;
+          yOffset += 150;
+        });
+
+        // --- Failure Handling (Logic Node) ---
+        if (aiConfig.failureHandling && aiConfig.failureHandling.includes('Notify Admin')) {
+          nodes.push({
+            id: 'failure-check',
+            type: 'custom',
+            position: { x: 250, y: yOffset },
+            data: {
+              label: 'Catch Failure',
+              nodeType: 'condition',
+              icon: 'AlertTriangle',
+              category: 'Logic'
+            }
+          });
+          edges.push({ id: `e-${previousNodeId}-failure`, source: previousNodeId, target: 'failure-check' });
+
+          // Admin Notify Branch
+          nodes.push({
+            id: 'notify-admin',
+            type: 'custom',
+            position: { x: 450, y: yOffset + 100 },
+            data: {
+              label: 'Notify Admin',
+              nodeType: 'action',
+              icon: 'Mail',
+              category: 'Action'
+            }
+          });
+          edges.push({ id: 'e-failure-notify', source: 'failure-check', target: 'notify-admin', label: 'On Error' });
+        }
+      }
+
+      const workflowData = {
+        name: 'Main Automation',
+        description: `Auto-generated workflow for ${aiConfig.automationType || 'AI Agent'}`,
+        tags: ['ai-generated', ...projectData.tags],
+        nodes: nodes,
+        edges: edges
+      };
+
+      // 3. Create Workflow in Background
+      await createWorkflow(result.project._id, workflowData);
+
+      // 4. Navigate to Project
+      navigate(`/projects/${result.project._id}`);
+    } else {
+      console.error('Failed to create AI project:', result.error);
     }
   };
 
@@ -121,13 +240,22 @@ export default function Dashboard() {
             <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Projects</h1>
             <p className="text-gray-600 dark:text-gray-300 mt-1">Manage your workflow projects</p>
           </div>
-          <button
-            onClick={() => setShowCreateModal(true)}
-            className="btn btn-primary flex items-center space-x-2 hover:scale-105 transition-transform"
-          >
-            <Plus className="w-5 h-5 transition-transform group-hover:rotate-90" />
-            <span>New Project</span>
-          </button>
+          <div className="flex gap-3">
+            <button
+              onClick={() => setShowAIModal(true)}
+              className="px-4 py-2 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white rounded-lg flex items-center space-x-2 hover:scale-105 transition-all shadow-lg shadow-indigo-200 dark:shadow-none font-medium"
+            >
+              <Sparkles className="w-5 h-5" />
+              <span>Create with AI</span>
+            </button>
+            <button
+              onClick={() => setShowCreateModal(true)}
+              className="btn btn-primary flex items-center space-x-2 hover:scale-105 transition-transform"
+            >
+              <Plus className="w-5 h-5 transition-transform group-hover:rotate-90" />
+              <span>New Project</span>
+            </button>
+          </div>
         </div>
 
         {loading && projects.length === 0 ? (
@@ -159,7 +287,7 @@ export default function Dashboard() {
                 <div className="relative card p-6 border border-gray-200 dark:border-gray-800 hover:shadow-2xl hover:border-primary-400 dark:hover:border-primary-600 transition-all duration-300 bg-white dark:bg-[#1a1a1a]">
                   {/* Decorative corner accent */}
                   <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-br from-primary-500/10 to-purple-500/10 rounded-bl-[100px] -z-0"></div>
-                  
+
                   <div className="relative z-10">
                     {/* Header Section */}
                     <div className="flex items-start justify-between mb-4">
@@ -256,9 +384,8 @@ export default function Dashboard() {
                           handleDuplicateProject(e, project._id);
                         }}
                         disabled={duplicatingProjectId === project._id}
-                        className={`btn btn-secondary p-2.5 hover:bg-gray-100 dark:hover:bg-gray-800 ${
-                          duplicatingProjectId === project._id ? 'opacity-50 cursor-not-allowed' : ''
-                        }`}
+                        className={`btn btn-secondary p-2.5 hover:bg-gray-100 dark:hover:bg-gray-800 ${duplicatingProjectId === project._id ? 'opacity-50 cursor-not-allowed' : ''
+                          }`}
                         title="Duplicate Project"
                       >
                         {duplicatingProjectId === project._id ? (
@@ -500,6 +627,12 @@ export default function Dashboard() {
         confirmText="Got it!"
         cancelText=""
         type="success"
+      />
+
+      <CreateAIModal
+        isOpen={showAIModal}
+        setIsOpen={setShowAIModal}
+        onConfirm={handleAICreate}
       />
     </div>
   );

@@ -17,7 +17,7 @@ import NodePalette from '../components/workflow/NodePalette';
 import NodePropertiesPanel from '../components/workflow/NodePropertiesPanel';
 import RunPanel from '../components/workflow/RunPanel';
 import CustomNode from '../components/workflow/CustomNode';
-import { Save, Play, ArrowLeft, Clock } from 'lucide-react';
+import { Save, Play, ArrowLeft, Clock, Loader } from 'lucide-react';
 import { io } from 'socket.io-client';
 
 const WS_URL = import.meta.env.VITE_WS_URL || 'http://localhost:4000';
@@ -40,6 +40,7 @@ export default function WorkflowEditor() {
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [showUnsavedModal, setShowUnsavedModal] = useState(false);
   const [pendingNavigation, setPendingNavigation] = useState(null);
+  const ref = useRef(null);
   const socketRef = useRef(null);
 
   useEffect(() => {
@@ -117,9 +118,7 @@ export default function WorkflowEditor() {
     setSelectedNode(node);
   }, []);
 
-  const onPaneClick = useCallback(() => {
-    setSelectedNode(null);
-  }, []);
+
 
   const handleAddNode = useCallback(
     (nodeType) => {
@@ -144,6 +143,13 @@ export default function WorkflowEditor() {
     [setNodes]
   );
 
+  const onPaneClick = useCallback(() => {
+    setSelectedNode(null);
+  }, []);
+
+
+
+
   const handleNodeUpdate = useCallback(
     (nodeId, data) => {
       setNodes((nds) =>
@@ -165,9 +171,9 @@ export default function WorkflowEditor() {
     const result = await updateWorkflow(workflowId, {
       nodes: nodes.map(n => ({
         id: n.id,
-        type: n.data.nodeType,
+        type: 'custom', // Force custom type to avoid 'default' fallacy
         position: n.position,
-        data: n.data,
+        data: n.data, // Data contains the semantic nodeType (e.g. trigger)
       })),
       edges: edges.map(e => ({
         id: e.id,
@@ -175,6 +181,8 @@ export default function WorkflowEditor() {
         target: e.target,
         sourceHandle: e.sourceHandle,
         targetHandle: e.targetHandle,
+        type: e.type || 'smoothstep',
+        animated: e.animated !== undefined ? e.animated : true
       })),
       version: currentWorkflow?.version,
     });
@@ -192,7 +200,7 @@ export default function WorkflowEditor() {
     const result = await runWorkflow(workflowId, {});
     if (result.success) {
       setShowRunPanel(true);
-      
+
       // Subscribe to run updates
       if (socketRef.current) {
         socketRef.current.emit('subscribe:run', result.run._id);
@@ -218,9 +226,9 @@ export default function WorkflowEditor() {
       <Navbar />
 
       {/* Top Bar */}
-      <div className="bg-white dark:bg-[#1a1a1a] border-b border-gray-200 dark:border-gray-800 px-4 py-3">
+      <div className="bg-white dark:bg-[#1a1a1a] border-b border-gray-200 dark:border-gray-800 px-4 py-2">
         <div className="flex justify-between items-center">
-          <div className="flex items-center space-x-4">
+          <div className="flex items-center space-x-3">
             <button
               onClick={() => {
                 if (hasUnsavedChanges) {
@@ -230,68 +238,52 @@ export default function WorkflowEditor() {
                   navigate(`/projects/${currentWorkflow?.projectId}`);
                 }
               }}
-              className="group relative flex items-center space-x-2 text-primary-600 dark:text-primary-400 border-2 border-primary-600 dark:border-primary-500 px-4 py-2 rounded-lg font-medium transition-all duration-300 hover:text-white dark:hover:text-white overflow-hidden"
+              className="p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 bg-gray-100 dark:bg-gray-800 rounded-lg transition-colors"
+              title="Back"
             >
-              <span className="absolute inset-0 bg-gradient-to-r from-primary-600 to-primary-700 dark:from-primary-500 dark:to-primary-600 transform -translate-x-full group-hover:translate-x-0 transition-transform duration-500 ease-out"></span>
-              <ArrowLeft className="w-4 h-4 relative z-10 transition-transform group-hover:-translate-x-1" />
-              <span className="relative z-10">Back</span>
+              <ArrowLeft className="w-5 h-5" />
             </button>
+            <div className="h-6 w-px bg-gray-200 dark:bg-gray-700 mx-2" />
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-xl font-semibold text-gray-900 dark:text-white">
+                <h1 className="text-sm font-bold text-gray-900 dark:text-white uppercase tracking-wider">
                   {currentWorkflow?.name || 'Workflow'}
                 </h1>
                 {hasUnsavedChanges && (
-                  <span className="px-2 py-0.5 bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-xs font-medium rounded-full">
-                    Unsaved
-                  </span>
+                  <span className="w-2 h-2 rounded-full bg-amber-500" title="Unsaved changes"></span>
                 )}
               </div>
               {lastSaved && (
-                <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center space-x-1">
+                <p className="text-[10px] text-gray-400 dark:text-gray-500 flex items-center gap-1">
                   <Clock className="w-3 h-3" />
-                  <span>Last saved: {lastSaved.toLocaleTimeString()}</span>
+                  {lastSaved.toLocaleTimeString()}
                 </p>
               )}
             </div>
           </div>
 
-          <div className="flex items-center space-x-3">
+          <div className="flex items-center space-x-2">
             <button
               onClick={handleSave}
               disabled={isSaving}
-              className="btn btn-secondary flex items-center space-x-2 hover:scale-105 transition-all relative"
+              className="px-3 py-1.5 bg-gray-900 dark:bg-white text-white dark:text-gray-900 rounded-md text-xs font-bold flex items-center space-x-2 hover:opacity-90 transition-opacity"
             >
               {isSaving ? (
-                <svg className="w-4 h-4 animate-spin" viewBox="0 0 32 32" fill="none">
-                  <circle className="stroke-gray-300 dark:stroke-gray-700" cx="16" cy="16" r="14" strokeWidth="4" />
-                  <circle
-                    className="stroke-primary-600 dark:stroke-primary-500"
-                    cx="16"
-                    cy="16"
-                    r="14"
-                    fill="none"
-                    strokeWidth="4"
-                    strokeDashoffset="75"
-                    strokeDasharray="100"
-                    strokeLinecap="round"
-                  />
-                </svg>
+                <Loader className="w-3 h-3 animate-spin" />
               ) : saveSuccess ? (
-                <svg className="w-4 h-4 text-green-500 animate-scale-in" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                </svg>
+                <div className="w-3 h-3 bg-green-500 rounded-full" />
               ) : (
-                <Save className="w-4 h-4" />
+                <Save className="w-3 h-3" />
               )}
-              <span>{isSaving ? 'Saving...' : saveSuccess ? 'Saved!' : 'Save'}</span>
+              <span>{isSaving ? 'SAVING' : saveSuccess ? 'SAVED' : 'SAVE'}</span>
             </button>
+
             <button
               onClick={handleRun}
-              className="btn btn-primary flex items-center space-x-2 hover:scale-105 transition-transform"
+              className="px-3 py-1.5 bg-gradient-to-r from-violet-600 to-indigo-600 text-white rounded-md text-xs font-bold flex items-center space-x-2 hover:shadow-lg hover:shadow-violet-500/20 transition-all"
             >
-              <Play className="w-4 h-4 transition-transform group-hover:scale-110" />
-              <span>Run</span>
+              <Play className="w-3 h-3 fill-current" />
+              <span>RUN</span>
             </button>
           </div>
         </div>
@@ -305,6 +297,7 @@ export default function WorkflowEditor() {
         {/* Canvas */}
         <div className="flex-1 relative bg-gray-100 dark:bg-[#0a0a0a]">
           <ReactFlow
+            ref={ref}
             nodes={nodes}
             edges={edges}
             onNodesChange={onNodesChange}
@@ -314,11 +307,20 @@ export default function WorkflowEditor() {
             onPaneClick={onPaneClick}
             nodeTypes={nodeTypes}
             fitView
+            fitViewOptions={{ padding: 0.2 }}
+            snapToGrid={true}
+            snapGrid={[15, 15]}
+            connectionLineType="smoothstep"
             className="dark:bg-[#0a0a0a]"
+            defaultEdgeOptions={{
+              type: 'smoothstep',
+              animated: true,
+              style: { strokeWidth: 2 }
+            }}
           >
             <Background className="dark:bg-[#0a0a0a]" gap={16} color="#4B5563" />
             <Controls />
-            <MiniMap 
+            <MiniMap
               maskColor="rgba(0, 0, 0, 0.6)"
               nodeColor="#a855f7"
               nodeBorderRadius={8}
@@ -352,6 +354,9 @@ export default function WorkflowEditor() {
         onSave={handleSaveAndLeave}
         onDontSave={handleLeaveWithoutSaving}
       />
-    </div>
+
+      {/* Context Menu */}
+
+    </div >
   );
 }
